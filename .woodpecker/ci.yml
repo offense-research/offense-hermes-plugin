@@ -1,0 +1,33 @@
+when:
+  - event: push
+    branch: main
+  - event: pull_request
+  - event: manual
+
+labels:
+  pool: pr
+
+steps:
+  - name: pytest-311
+    image: python:3.11-bookworm
+    commands:
+      - |
+        set -eu
+        python -m pip install --upgrade pytest pyyaml
+        python -m pytest tests -q
+
+  - name: pytest-312
+    image: python:3.12-bookworm
+    commands:
+      - |
+        set -eu
+        python -m pip install --upgrade pytest pyyaml
+        python -m pytest tests -q
+
+  - name: pytest-313
+    image: python:3.13-bookworm
+    commands:
+      - |
+        set -eu
+        python -m pip install --upgrade pytest pyyaml
+        python -m pytest tests -q
