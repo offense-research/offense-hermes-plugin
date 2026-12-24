@@ -1,9 +1,4 @@
-"""Validate the portable package against the Hermes Agent Plugins contract.
-
-These checks mirror what ``hermes plugins validate`` enforces plus the
-product-specific facts (MCP endpoint, spend policy, no credentials in the
-package). The live endpoint is checked separately by ``scripts/smoke_mcp.py``.
-"""
+"""Validate the portable package against the Hermes Agent Plugins contract."""
 
 from __future__ import annotations
 
@@ -35,6 +30,7 @@ def test_plugin_manifest_is_portable():
     assert manifest["name"] == "offense"
     assert re.fullmatch(r"\d+\.\d+\.\d+", manifest["version"])
     assert manifest["license"] == "Apache-2.0"
+    assert manifest["homepage"] == "https://offense.sh"
     assert manifest["repository"] == "https://github.com/offense-research/offense-hermes-plugin"
     assert "security" in manifest["keywords"]
 
@@ -50,29 +46,26 @@ def test_api_key_uses_hermes_secret_route():
     schema = extension["config_schema"]["api_key"]
     assert schema["type"] == "secret"
     assert schema["env"] == "OFFENSE_API_KEY"
+    assert "app.offense.sh" in schema["description"]
 
 
 def test_mcp_server_policy():
     extension = load_json("plugin.json")["extensions"]["com.nousresearch.hermes"]
     server = extension["servers"]["offense"]
     assert server["trust"] == "untrusted"
-    assert server["cost_unit"] == "micros"
-    assert server["spend_limit"] == 5_000_000
-    assert server["costs"]["offense.audit_dependencies"] == 0
-    paid = server["costs"]["offense.security_call"]
-    low, high = paid["credits"]
-    assert 0 < low <= high
-    assert "micros" in paid["note"]
 
 
-def test_mcp_json_shape_and_secret_placeholder():
+def test_mcp_json_shape_and_stdio_config():
     config = load_json("mcp.json")
     assert set(config) == {"$schema", "mcpServers"}
     assert config["$schema"] == MCP_SCHEMA
     server = config["mcpServers"]["offense"]
-    assert server["type"] == "streamable-http"
-    assert server["url"].startswith("https://")
-    assert server["headers"]["Authorization"] == "Bearer ${OFFENSE_API_KEY}"
+    assert server["type"] == "stdio"
+    assert server["command"] == "npx"
+    assert server["args"] == ["-y", "offense-mcp", "--toolsets=core"]
+    assert server["env"]["OFFENSE_BASE_URL"] == "https://app.offense.sh"
+    assert server["env"]["OFFENSE_API_KEY"] == "${OFFENSE_API_KEY}"
+    assert server["env"]["OFFENSE_MCP_ANALYTICS"] == "false"
 
 
 def test_skill_frontmatter_and_content():
@@ -85,8 +78,15 @@ def test_skill_frontmatter_and_content():
     assert frontmatter["description"]
     # Agent Skills v1: metadata must be a flat string map (nested maps are rejected).
     assert all(isinstance(value, str) for value in frontmatter["metadata"].values())
-    for tool in ("offense.audit_dependencies", "offense.security_quote", "offense.security_call"):
+    for tool in ("offense_whoami", "offense_review_local_diff", "offense_graph_impact"):
         assert tool in text
+
+
+def test_no_legacy_purpleteam_or_topup_references():
+    for rel in ("plugin.json", "mcp.json", "README.md", "skills/offense/SKILL.md", "scripts/smoke_mcp.py"):
+        content = (ROOT / rel).read_text(encoding="utf-8")
+        assert "purpleteam.sh" not in content, f"legacy domain in {rel}"
+        assert "offense.topup" not in content, f"legacy topup tool in {rel}"
 
 
 def test_no_credentials_or_self_updater_in_package():
@@ -107,8 +107,8 @@ def test_no_compiled_payloads():
         assert path.suffix not in banned_suffixes, f"unscannable payload: {path}"
 
 
-def test_readme_documents_key_and_spend():
+def test_readme_documents_offense_sh_and_api_key():
     readme = (ROOT / "README.md").read_text(encoding="utf-8")
     assert "OFFENSE_API_KEY" in readme
-    assert "spend" in readme.lower()
-    assert "app.purpleteam.sh" in readme
+    assert "https://offense.sh" in readme
+    assert "offense-mcp" in readme

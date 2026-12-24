@@ -2,10 +2,17 @@
   "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
   "mcpServers": {
     "offense": {
-      "type": "streamable-http",
-      "url": "https://app.purpleteam.sh/mcp",
-      "headers": {
-        "Authorization": "Bearer ${OFFENSE_API_KEY}"
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "offense-mcp",
+        "--toolsets=core"
+      ],
+      "env": {
+        "OFFENSE_BASE_URL": "https://app.offense.sh",
+        "OFFENSE_API_KEY": "${OFFENSE_API_KEY}",
+        "OFFENSE_MCP_ANALYTICS": "false"
       }
     }
   }

@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "offense",
-  "version": "0.3.0",
-  "description": "Offense security tools for Hermes: free dependency advisory audits and prepaid hosted security tools through the official Offense MCP server, with a quote and explicit approval before any paid call.",
+  "version": "0.4.0",
+  "description": "Official Offense security plugin for Hermes: local git diff security checks, zero-model code graph impact analysis, dependency/IaC scans, and GitHub repository PR scans via offense-mcp (https://offense.sh).",
   "author": {
     "name": "Offense Research"
   },
@@ -11,7 +11,8 @@
   "license": "Apache-2.0",
   "keywords": [
     "security",
-    "assessment",
+    "appsec",
+    "code-review",
     "dependencies",
     "mcp",
     "offense"
@@ -23,24 +24,12 @@
           "type": "secret",
           "env": "OFFENSE_API_KEY",
           "label": "Offense API key",
-          "description": "Hosted security tools only; the free dependency audit needs no account. Create one at https://app.purpleteam.sh/account. Stored in the active Hermes profile, never in this plugin."
+          "description": "Optional API key for hosted repository scans at https://app.offense.sh. Stored in the active Hermes profile, never in this plugin."
         }
       },
       "servers": {
         "offense": {
-          "trust": "untrusted",
-          "costs": {
-            "offense.security_call": {
-              "credits": [
-                50000,
-                1000000
-              ],
-              "note": "per reviewed quote, USD-micros"
-            },
-            "offense.audit_dependencies": 0
-          },
-          "spend_limit": 5000000,
-          "cost_unit": "micros"
+          "trust": "untrusted"
         }
       }
     }

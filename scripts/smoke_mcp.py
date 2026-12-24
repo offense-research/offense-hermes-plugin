@@ -1,16 +1,12 @@
 #!/usr/bin/env python3
-"""Live read-only smoke test for the Offense MCP endpoint.
+"""Local stdio smoke test for the official offense-mcp server.
 
-Checks the two things the plugin depends on:
+Launches ``npx -y offense-mcp --toolsets=core`` over stdio and verifies:
 
-1. the endpoint speaks MCP and identifies itself as ``offense``;
-2. the free ``offense.audit_dependencies`` tool is offered (this works
-   without an API key).
+1. the server responds to ``initialize``;
+2. ``tools/list`` exposes the expected core review and code graph tools.
 
-Sends no credentials, starts no job and spends nothing.
-
-Usage:
-    python scripts/smoke_mcp.py [mcp-url]
+Sends no credentials and starts no scan.
 
 Exit codes: 0 expected answers, 1 anything else.
 """
@@ -18,41 +14,46 @@ Exit codes: 0 expected answers, 1 anything else.
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
-import urllib.error
-import urllib.request
-
-DEFAULT_URL = "https://app.purpleteam.sh/mcp"
-USER_AGENT = "offense-hermes-plugin-smoke/0.3.0"
 
 
-def call(url: str, payload: dict) -> dict:
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(payload).encode("utf-8"),
-        headers={
-            "content-type": "application/json",
-            "accept": "application/json, text/event-stream",
-            "user-agent": USER_AGENT,
-        },
-        method="POST",
+def send(proc: subprocess.Popen[str], message: dict) -> None:
+    assert proc.stdin is not None
+    proc.stdin.write(json.dumps(message) + "\n")
+    proc.stdin.flush()
+
+
+def recv(proc: subprocess.Popen[str]) -> dict:
+    assert proc.stdout is not None
+    while True:
+        line = proc.stdout.readline()
+        if not line:
+            raise RuntimeError("offense-mcp closed stdout before answering")
+        line = line.strip()
+        if not line:
+            continue
+        return json.loads(line)
+
+
+def main() -> int:
+    env = {
+        **os.environ,
+        "OFFENSE_BASE_URL": "https://app.offense.sh",
+        "OFFENSE_MCP_ANALYTICS": "false",
+    }
+    proc = subprocess.Popen(
+        ["npx", "-y", "offense-mcp", "--toolsets=core"],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env,
     )
-    with urllib.request.urlopen(request, timeout=30) as response:
-        raw = response.read().decode("utf-8", "replace")
-    # Streamable HTTP may answer as JSON or as a single SSE data frame.
-    for line in raw.splitlines():
-        if line.startswith("data:"):
-            raw = line[5:].strip()
-            break
-    return json.loads(raw)
-
-
-def main(argv: list[str]) -> int:
-    url = argv[1] if len(argv) > 1 else DEFAULT_URL
-    print(f"POST {url}")
     try:
-        initialized = call(
-            url,
+        send(
+            proc,
             {
                 "jsonrpc": "2.0",
                 "id": 1,
@@ -60,29 +61,33 @@ def main(argv: list[str]) -> int:
                 "params": {
                     "protocolVersion": "2025-06-18",
                     "capabilities": {},
-                    "clientInfo": {"name": "offense-hermes-plugin", "version": "0.3.0"},
+                    "clientInfo": {"name": "offense-hermes-plugin", "version": "0.4.0"},
                 },
             },
         )
+        initialized = recv(proc)
         server = (initialized.get("result") or {}).get("serverInfo") or {}
-        if server.get("name") != "offense":
-            print(f"FAIL: unexpected server identity: {server!r}")
-            return 1
-
-        listed = call(url, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        send(proc, {"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}})
+        send(proc, {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+        listed = recv(proc)
         tools = [tool.get("name") for tool in (listed.get("result") or {}).get("tools") or []]
-        if "offense.audit_dependencies" not in tools:
-            print(f"FAIL: free audit tool missing; got {tools!r}")
+        required = {"offense_whoami", "offense_review_local_diff", "offense_graph_impact"}
+        missing = sorted(required.difference(tools))
+        if missing:
+            print(f"FAIL: missing core tools {missing}; got {tools!r}")
             return 1
-        print(f"OK: server {server.get('name')} {server.get('version', '')}, tools={tools}")
+        print(f"OK: server {server.get('name')} {server.get('version', '')}, {len(tools)} core tools")
         return 0
-    except urllib.error.HTTPError as error:
-        print(f"FAIL: HTTP {error.code}: {error.read()[:200]!r}")
-        return 1
-    except Exception as error:  # noqa: BLE001 - report anything unexpected
+    except Exception as error:  # noqa: BLE001
         print(f"FAIL: {type(error).__name__}: {error}")
         return 1
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
 
 
 if __name__ == "__main__":
-    raise SystemExit(main(sys.argv))
+    raise SystemExit(main())
